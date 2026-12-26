@@ -348,6 +348,7 @@ const SECRET_PATTERNS: RegExp[] = [
   /(?<=\\[nrt]|\b)sk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,                           // OpenAI/Anthropic-style keys
   /(?<=\\[nrt]|\b)re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?!\w)/g,  // Resend API keys
   /(?<=\\[nrt]|\b)(?:[sprk]k_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{32,})\b/g, // Stripe-style keys and webhook signing secrets
+  /(?<=\\[nrt]|\b)shippo_(?:live|test)_[a-fA-F0-9]{40}(?!\w)/g, // Shippo API tokens
   /(?<=\\[nrt]|\b)(?<![+/])EAAA[A-Za-z0-9_-]{60}(?![\w+/=-])|(?<=\\[nrt]|\b)sq0(?:atp-[A-Za-z0-9_-]{22}|cs[bp]-[A-Za-z0-9_-]{43})(?![\w-])/g, // Square access tokens and application secrets
   /(?<=\\[nrt]|\b)gh[pousr]_[A-Za-z0-9]{20,}\b/g,                              // GitHub tokens
   /(?<=\\[nrt]|\b)github_pat_[A-Za-z0-9_]{20,}\b/g,                             // GitHub fine-grained PATs
