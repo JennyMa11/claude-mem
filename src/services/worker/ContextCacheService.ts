@@ -96,10 +96,18 @@ interface KnownVariant {
    * later is dropped, so an older body never replaces a newer one.
    */
   lastPersistedRenderSequence: number;
+  /** beginRenderSequence() of the latest session request that named this variant; background refreshes do not count. */
+  lastRequestSequence: number;
 }
 
 interface PersistedVariantIndex {
   variants: Array<{ keys: ContextCacheKeys; learnedAtEpochMs: number }>;
+}
+
+/** The variant a request names, whatever commit the branch and the other refs are at. */
+function checkoutVariantId(keys: ContextCacheKeys): string {
+  const head = keys.branchHead;
+  return contextCacheVariantId(head ? { ...keys, branchHead: { repoRoot: head.repoRoot, branch: head.branch, headSha: '' } } : keys);
 }
 
 export class ContextCacheService {
@@ -135,12 +143,15 @@ export class ContextCacheService {
 
   /** Load the known variants, drop orphaned files, listen for writes, and re-render everything once. */
   start(): void {
-    for (const entry of this.readIndex().variants) {
+    // Oldest first, so a checkout's newest branch head is the one that stays.
+    for (const entry of this.readIndex().variants.sort((a, b) => a.learnedAtEpochMs - b.learnedAtEpochMs)) {
+      this.dropSupersededHeads(entry.keys);
       this.variants.set(contextCacheVariantId(entry.keys), {
         keys: entry.keys,
         learnedAtEpochMs: entry.learnedAtEpochMs,
         readKeys: new Set(),
         lastPersistedRenderSequence: 0,
+        lastRequestSequence: 0,
       });
     }
     this.removeOrphanedFiles();
@@ -185,8 +196,15 @@ export class ContextCacheService {
   ): void | Promise<void> {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
-    if (!this.variants.has(variantId)) {
-      this.variants.set(variantId, { keys, learnedAtEpochMs: this.now(), readKeys: new Set(), lastPersistedRenderSequence: 0 });
+    const requestSequence = renderSequenceAtStart ?? this.renderSequence;
+    const known = this.variants.get(variantId);
+    if (known) {
+      known.lastRequestSequence = Math.max(known.lastRequestSequence, requestSequence);
+    } else {
+      // A slow request for an earlier head must not displace the head a later one named.
+      if (this.otherHeads(keys).some(([, other]) => other.lastRequestSequence > requestSequence)) return;
+      this.dropSupersededHeads(keys);
+      this.variants.set(variantId, { keys, learnedAtEpochMs: this.now(), readKeys: new Set(), lastPersistedRenderSequence: 0, lastRequestSequence: requestSequence });
       this.evictOldestVariants();
       this.writeIndex();
       logger.debug('CONTEXT_CACHE', 'Learned a SessionStart context variant', { variantId, keys });
@@ -222,7 +240,7 @@ export class ContextCacheService {
    * fresh file is on disk, render its cached block (which has no reply) through
    * the render queue, so the hook has it to fall back on while the worker is down.
    */
-  warmVariant(keys: ContextCacheKeys, readKeys?: string[]): void | Promise<void> {
+  warmVariant(keys: ContextCacheKeys, readKeys?: string[], renderSequenceAtStart?: number): void | Promise<void> {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
     const complete = () => {
@@ -230,13 +248,15 @@ export class ContextCacheService {
       this.pendingVariantIds.add(variantId);
       this.scheduleRender();
     };
-    if (this.variants.has(variantId)) {
+    const known = this.variants.get(variantId);
+    if (known) {
+      known.lastRequestSequence = Math.max(known.lastRequestSequence, renderSequenceAtStart ?? this.renderSequence);
       // This response is not the body on disk. A fresh cached body keeps its
       // own scope; a missing one learns the scope of its queued replacement.
       complete();
       return;
     }
-    const learned = this.recordLiveRender(keys, { body: '', cacheable: false, readKeys }, this.now());
+    const learned = this.recordLiveRender(keys, { body: '', cacheable: false, readKeys }, this.now(), undefined, renderSequenceAtStart);
     if (learned) return learned.then(complete);
     complete();
   }
@@ -479,6 +499,31 @@ export class ContextCacheService {
     }
   }
 
+  /**
+   * Drop the variants of the same checkout and branch at an earlier head. A commit
+   * or any moved ref gives the next session a new variant (and a repository with
+   * more refs than readRefsDigest reads gives one a minute), so the earlier ones
+   * are no longer asked for, but every save in the project re-rendered them all (#8154).
+   */
+  private dropSupersededHeads(keys: ContextCacheKeys): void {
+    for (const [variantId, variant] of this.otherHeads(keys)) this.evictVariant(variantId, variant);
+  }
+
+  /** Known variants of the same checkout and branch at another head. */
+  private otherHeads(keys: ContextCacheKeys): Array<[string, KnownVariant]> {
+    if (!keys.branchHead) return [];
+    const variantId = contextCacheVariantId(keys);
+    const checkoutId = checkoutVariantId(keys);
+    return [...this.variants].filter(([otherId, other]) => otherId !== variantId && checkoutVariantId(other.keys) === checkoutId);
+  }
+
+  private evictVariant(variantId: string, variant: KnownVariant): void {
+    this.variants.delete(variantId);
+    this.pendingVariantIds.delete(variantId);
+    // An unrefreshed file would be served stale; remove it with its index entry.
+    this.removeFile(variant.keys);
+  }
+
   private evictOldestVariants(): void {
     while (this.variants.size > this.maxVariants) {
       let oldestId: string | null = null;
@@ -490,11 +535,7 @@ export class ContextCacheService {
         }
       }
       if (oldestId === null) return;
-      const evicted = this.variants.get(oldestId)!;
-      this.variants.delete(oldestId);
-      this.pendingVariantIds.delete(oldestId);
-      // An unrefreshed file would be served stale; remove it with its index entry.
-      this.removeFile(evicted.keys);
+      this.evictVariant(oldestId, this.variants.get(oldestId)!);
     }
   }
 
