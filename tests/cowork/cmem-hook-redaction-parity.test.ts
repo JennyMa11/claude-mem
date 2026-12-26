@@ -79,6 +79,7 @@ const SAMPLES: Record<string, Sample[]> = {
   buildkite_token: [{ text: 'bk' + 'ua_' + rep('k', 40) }],
   sendgrid_key: [{ text: 'SG.' + rep('x', 22) + '.' + rep('z', 43) }],
   brevo_key: [{ text: 'xkeysib-' + rep('e', 64) + '-' + rep('V', 16) }],
+  age_secret_key: [{ text: 'AGE-SECRET-' + 'KEY-1' + rep('Q', 58) }],
   digitalocean_token: [{ text: 'dop_v1_' + rep('d', 64) }],
   shopify_token: [{ text: 'shpat_' + rep('f', 32) }],
   circleci_token: [{ text: 'CCI' + 'PAT_' + rep('c', 22) + '_' + rep('a', 40) }],
