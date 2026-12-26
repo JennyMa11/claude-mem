@@ -46,6 +46,20 @@ function insertToolUse(db: Database, row: Record<string, unknown>) {
 }
 
 describe('observer-coverage', () => {
+  it('matches legacy observation links by normalized platform even when tool IDs overlap', () => {
+    const store = new SessionStore(':memory:');
+    try {
+      const row = { tool_use_id: 'call-1', content_session_id: 'shared', created_at_epoch: 1_700_000_000_000 };
+      insertToolUse(store.db, { ...row, platform_source: 'codex', observation_id: 11 });
+      expect(isToolUseCommitted(store.db, 'claude', 'shared', 'call-1')).toBe(false);
+      insertToolUse(store.db, { ...row, platform_source: 'claude-code', observation_id: 12 });
+      expect(isToolUseCommitted(store.db, 'claude', 'shared', 'call-1')).toBe(true);
+      expect(isToolUseCommitted(store.db, 'cursor', 'shared', 'call-1')).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
   it('preserves response-only classification for large, empty and NUL-containing bodies', () => {
     const store = new SessionStore(':memory:');
     try {

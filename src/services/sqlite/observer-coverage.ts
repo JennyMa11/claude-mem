@@ -160,15 +160,16 @@ export function isToolUseCommitted(
     if (committed?.found === 1) return true;
   }
   if (tableExists(db, 'tool_uses')) {
+    // Tool IDs can repeat across platforms. Older rows can store an alias
+    // (e.g. claude-code) even though the recovery manifest uses the canonical name.
     const legacy = db
       .prepare(`
-        SELECT 1 AS found
+        SELECT platform_source
         FROM tool_uses
         WHERE content_session_id = ? AND tool_use_id = ? AND observation_id IS NOT NULL
-        LIMIT 1
       `)
-      .get(contentSessionId, toolUseId) as { found?: number } | null;
-    if (legacy?.found === 1) return true;
+      .all(contentSessionId, toolUseId) as Array<{ platform_source: string | null }>;
+    return legacy.some(row => normalizePlatformSource(row.platform_source) === normalized);
   }
   return false;
 }
