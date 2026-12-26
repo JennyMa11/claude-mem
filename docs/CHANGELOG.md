@@ -4,6 +4,59 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### New sessions no longer wait behind background work
+
+On a large database with many branches and worktrees, the worker could sit at full CPU and new sessions could start without memory. @desmond-rai measured why in #8154. This release fixes most of it:
+
+- **Checking whether a project has any memory uses the index again.** Once the database had planner statistics, that check read whole tables. (#8155 by @0xArx)
+- **A new session goes ahead of background refreshes.** It no longer waits behind several cached blocks being rebuilt. (#8164 by @xinxuxin)
+- **Old commits no longer pile up in the cache.** Every commit, and in repositories with more than 2,000 refs every minute, left another cached block, and each save rebuilt up to 64 of them. Only the newest one per branch is kept. (#8176)
+- **Still open:** with many active worktrees of one repository, each save still rebuilds one block per worktree. #8154 stays open for that.
+
+### Failed observer requests are not paid for twice
+
+- When a provider bills a request but its answer is unusable, claude-mem no longer sends the same work again. (#8149 by @ZedingZhang)
+- Shortening several long fields at once no longer goes over the limit on paid retries. (#8147 by @ZedingZhang)
+- Recovering a turn uses the request from the app and session you picked, even when two apps share a session ID. (#8145 by @wufei-png)
+- Gap reports no longer miss work when two sessions reuse a tool ID, and they run faster. (#8139, #8160 by @wufei-png)
+
+### Finding things
+
+- Searching for a file name also finds work that read or changed that file without mentioning it. (#8152 by @tanmaythanvi)
+- Paging through results by date no longer skips or repeats any when search by meaning is on. (#8151 by @wufei-png, who also reported it in #8143)
+- Opening a session summary from search shows what was done, learned and left to do. (#8159 by @junnhwan, who also reported it in #8158)
+- With branch-scoped memory on, the timeline no longer opens around a memory hidden on your branch. (#8150 by @Wrestle7)
+- `includeScores=true` on the search API returns each result's distance, so you can pick a cutoff from real numbers. (#8179 by @maxmad64bis)
+- `get_tool_uses` shows JSON file contents exactly as stored. (#8156 by @hyofeng)
+- Repository trace gives the right line numbers for shortened code. (#8168 by @liuyinchu)
+
+### Starting and forking sessions
+
+- When a new session's memory has to be cut to fit, the latest handoff stays and older session titles go first. (#8162 by @junnhwan, who also reported it in #8161)
+- A forked Codex session no longer saves its parent's history again, and its new work is saved under the right session. This needs Codex 0.152 or later. (#8157 by @wufei-png)
+- If your worker is managed on another machine or by a service manager, agents ask you to restart it instead of trying themselves. (#8178 by @maxmad64bis)
+
+### Privacy and Cloud Sync
+
+- Fly.io tokens are redacted before anything is saved. (#8153 by @sameerkali)
+- Switching Cloud Sync accounts and back keeps memories that were still waiting to upload. TeamBrain matches shared folders by their full repository name. (#8080 by @ajsai47, #8133)
+- Telemetry links an installation to one verified Cloud Sync account only. An optional copy of telemetry to Tinybird is off unless you enroll. (#8140, #8137 by @wiesenthal)
+
+### Providers
+
+- **New presets** for the OpenAI-compatible provider: GMI Cloud (#8167 by @puri-adityakumar) and dory2-metal, which runs on your own Apple silicon Mac (#8142 by @maralski).
+- Named profiles can list their own `fallbackModels`. (#8180 by @maxmad64bis)
+- The Claude options in the viewer say which sign-in method is configured. (#8144 by @wufei-png)
+
+### My Work, the viewer and the iMessage app
+
+- Dates that don't exist, such as Feb 30, stay as written, and Find matches letters like `İ` and accents typed in different ways. (#8165, #8166 by @liugedragon)
+- Untitled Windows sessions show the project folder, and importing review cards checks every original first. (#8170, #8171 by @wzxsdf)
+- The log view reads files with Windows line endings. (#8175 by @liugedragon)
+- The iMessage Mac app explains why some people's names are missing and how to add them. (#8134, #8135)
+
 ## [17.20.8] - 2026-12-25
 
 ### A stuck worker is replaced right away
