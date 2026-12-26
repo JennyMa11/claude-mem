@@ -60,6 +60,8 @@ function changesSessionStartWorkState(invalidation: ContextInvalidation): boolea
 /** Variants kept fresh at once; the oldest-learned one past this is dropped (and its file removed). */
 export const CONTEXT_CACHE_MAX_VARIANTS = 64;
 // A save in the parent invalidates every worktree. Bound that fan-out separately (#8154).
+// Four is the cap measured there: on ~700 merged aliases it took the reader from ~99% CPU to
+// ~1.5% idle, and 40 worktrees' refresh after a save fell from ~20 s to ~2 s (#8211).
 const MAX_WORKTREE_VARIANTS_PER_ROOT = 4;
 const CONTEXT_CACHE_INDEX_FILENAME = 'variants.json';
 
