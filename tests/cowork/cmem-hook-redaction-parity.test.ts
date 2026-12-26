@@ -73,6 +73,7 @@ const SAMPLES: Record<string, Sample[]> = {
   contentful_token: [{ text: 'CF' + 'PAT-' + rep('C', 43) }],
   npm_token: [{ text: 'npm_' + rep('n', 36) }],
   docker_pat: [{ text: 'dckr_pat_' + rep('k', 27) }, { text: 'dckr_oat_' + rep('k', 27) }],
+  onepassword_token: [{ text: 'op' + 's_eyJ' + rep('o', 250) }, { text: 'A' + '3-' + rep('A', 6) + '-' + rep('B', 11) + '-' + rep('C', 5) + '-' + rep('D', 5) + '-' + rep('E', 5) }, { text: 'A' + '3-' + rep('A', 6) + '-' + rep('B', 6) + '-' + rep('C', 5) + '-' + rep('D', 5) + '-' + rep('E', 5) + '-' + rep('F', 5) }],
   linear_key: [{ text: 'lin_api_' + rep('l', 40) }],
   notion_token: [{ text: 'ntn_' + rep('T', 46) }],
   buildkite_token: [{ text: 'bk' + 'ua_' + rep('k', 40) }],
