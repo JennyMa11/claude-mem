@@ -125,6 +125,55 @@ describe('ObserverRecoveryRunner', () => {
     }
   });
 
+  it('ignores Codex observation links before dispatch and while settling a Claude turn', async () => {
+    setOpenAICompatEnv();
+    const { store, deps, nowMs } = createRunnerHarness();
+    try {
+      const codex = store.createSDKSession('sess-1', 'other', 'second', undefined, 'codex');
+      const other = { platformSource: 'codex', contentSessionId: 'sess-1' };
+      for (const promptNumber of [1, 2]) {
+        store.upsertToolUse({
+          ...other, sessionDbId: codex, project: 'other', toolUseId: `tu-${promptNumber}`,
+          toolName: 'Read', toolResponse: 'ok', promptNumber, createdAtEpoch: nowMs - LIVE_OBSERVER_MAX_AGE_MS - 1,
+        });
+      }
+      store.linkToolUsesToObservation({ ...other, toolUseIds: ['tu-1'], observationId: 101 });
+      const claude = { platformSource: 'claude-code', contentSessionId: 'sess-1' };
+      const selected = { ...claude, fromPrompt: 1, toPrompt: 2 };
+      const preview = () => buildRecoveryManifest(store.db, SettingsDefaultsManager.getAllDefaults(), { ...selected, nowMs });
+      const initial = preview();
+      expect(initial.candidateCount).toBe(2);
+      const sent: string[] = [];
+      const runner = new ObserverRecoveryRunner({
+        ...deps,
+        startGenerator: async session => {
+          if (!session?.transientMessageSource) throw new Error('missing recovery queue');
+          const source = session.transientMessageSource;
+          for await (const msg of source.getMessageIterator()) {
+            if (!msg.toolUseId) throw new Error('missing tool use ID');
+            paidSendBudgetForClaimedBatch(session)?.recordPaidSend();
+            sent.push(msg.toolUseId);
+            if (msg.toolUseId === 'tu-1') {
+              store.markCommittedToolUses({ ...claude, toolUseIds: ['tu-1'] });
+            } else {
+              // Only Codex finishes this call. Claude should still report a gap.
+              store.linkToolUsesToObservation({ ...other, toolUseIds: ['tu-2'], observationId: 102 });
+            }
+            source.confirmClaimedMessages();
+          }
+        },
+      });
+      const started = await runner.start({ ...selected, previewToken: initial.previewToken });
+      if (!started.ok) throw new Error(started.code);
+      const result = await waitTerminal(runner, started.run.runId);
+      expect(sent).toEqual(['tu-1', 'tu-2']);
+      expect(result).toMatchObject({ paidSends: 2, alreadyCommitted: 0, observed: 1, failed: 1, remainingGap: 1 });
+      expect(preview().candidateIds).toEqual([initial.candidateIds[1]]);
+    } finally {
+      store.close();
+    }
+  });
+
   it('makes no sends when only another platform has a request for the selected turn', async () => {
     setOpenAICompatEnv();
     const { store, sessionDbId, nowMs, runner, getCalls } = createRunnerHarness();
