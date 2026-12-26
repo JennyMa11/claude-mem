@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
+import { sessionInitHandler, setSessionInitDependenciesForTesting } from '../../../../src/cli/handlers/session-init.js';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../../src/services/sqlite/SessionSearch.js';
 import { FormattingService } from '../../../../src/services/worker/FormattingService.js';
@@ -64,13 +65,73 @@ async function createRealSessionFixture() {
     contentSessionId: 'recovery-session', platformSource: 'hermes', last_assistant_message: 'Real second-turn summary', cwd: dir,
   });
   return {
-    store, manager, starts, init, observe, summarize,
+    store, manager, starts, init, observe, summarize, post,
     close: async () => {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       store.close(); rmSync(dir, { recursive: true, force: true });
     },
   };
 }
+
+describe('Codex turn identity over HTTP', () => {
+  it('keeps equal prompts in distinct turns, accepts steering, and deduplicates both retries and imports', async () => {
+    const f = await createRealSessionFixture();
+    const sessionId = 'codex-turn-fixture';
+    const results: number[] = [];
+    const submit = (turnId: string, prompt: string) =>
+      sessionInitHandler.execute({ sessionId, platform: 'codex', turnId, cwd: process.cwd(), prompt });
+    try {
+      setSessionInitDependenciesForTesting({
+        shouldTrackProject: () => true,
+        resolveRuntimeContext: () => ({ runtime: 'worker' }),
+        loadFromFileOnce: () => ({ CLAUDE_MEM_SEMANTIC_INJECT: 'false' }),
+        isWorkerFallback: () => false,
+        executeWithWorkerFallback: async (route: string, _method: string, body: object) => {
+          expect(route).toBe('/api/sessions/init');
+          const response = await f.post('init', body);
+          expect(response.status).toBe(200);
+          results.push(response.body.promptNumber);
+          return response.body;
+        },
+      } as any);
+      await submit('turn-a', 'continue');
+      await submit('turn-b', 'continue');
+      await submit('turn-b', 'continue');
+      await submit('turn-b', 'inspect the test first');
+      expect(results).toEqual([1, 2, 2, 3]);
+      const claimedHookRowIds = new Set<number>();
+      for (const nativePromptId of ['message-a', 'message-b']) {
+        const imported = f.store.importTranscriptUserPrompt({
+          contentSessionId: sessionId, platformSource: 'codex', project: 'fixture',
+          nativePromptId, promptText: 'continue', createdAtEpoch: Date.now(), hookMatchWindowMs: 30_000,
+          claimedHookRowIds,
+        });
+        expect(imported.reason).toBe('recorded-by-hook');
+      }
+      expect(claimedHookRowIds.size).toBe(2);
+    } finally {
+      setSessionInitDependenciesForTesting();
+      await f.close();
+    }
+  });
+
+  // Codex sends a subagent's tools under the parent's session with the child's
+  // own turn ID, and a message between agents starts a turn with no prompt hook.
+  it('still queues work from a turn that never submitted a prompt', async () => {
+    const f = await createRealSessionFixture();
+    const identity = { contentSessionId: 'codex-subagent', platformSource: 'codex' };
+    try {
+      await f.post('init', { ...identity, project: 'fixture', prompt: 'delegate this', nativePromptId: 'codex-turn:parent:example' });
+      const child = await f.post('observations', {
+        ...identity, codexTurnId: 'child', agentId: 'child-thread', agentType: 'worker', tool_name: 'Read',
+        tool_input: { file_path: 'fixture.ts' }, tool_response: 'fixture', tool_use_id: 'child-1', cwd: process.cwd(),
+      });
+      expect(child.body.status).toBe('queued');
+    } finally {
+      await f.close();
+    }
+  });
+});
 
 describe('native prompt init HTTP contract', () => {
   it('acknowledges native retries, preserves repeated equal turns, and validates IDs and conflicting bodies', async () => {
