@@ -241,6 +241,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   pinecone_key: (t) => t.includes('pcsk_'),
   google_oauth_token: (t) => t.includes('ya29.'),
   google_oauth_secret: (t) => t.includes('GOCSPX-'),
+  duffel_token: (t) => t.includes('duffel_'),
   gitlab_token: (t) => PREFILTER_GITLAB.test(t),
   huggingface_token: (t) => t.includes('hf_'),
   apify_token: (t) => t.includes('apify_api_'),
@@ -425,6 +426,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Google OAuth client secrets (`GOCSPX-` + 28 base64url chars), which
   // `client_secret_*.json` files, `.env` lines and token requests print.
   { name: 'google_oauth_secret', regex: /\bGOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g },
+  // Duffel API tokens (`duffel_test_` / `duffel_live_` + 43 characters, the shape
+  // in Gitleaks `duffel-api-token`), which DUFFEL_ACCESS_TOKEN lines and
+  // `Authorization: Bearer` headers print.
+  { name: 'duffel_token', regex: /\bduffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])/g },
   // GitLab personal/project/group access tokens (`glpat-`), deploy tokens (`gldt-`),
   // and runner authentication tokens (`glrt-` + 20 chars; newer routable tokens
   // add dot-separated segments), CI/CD job tokens (`glcbt-`), trigger tokens
