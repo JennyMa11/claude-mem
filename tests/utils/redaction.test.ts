@@ -1179,6 +1179,22 @@ text after`;
     expect(redactSensitive(storage('myAccountKey'), cfg).redacted).toBe(storage('myAccountKey'));
   });
 
+  it('redacts ReadMe API keys, and leaves key names and placeholders alone', () => {
+    const key = 'rd' + 'me_' + 'abcdefghij0123456789'.repeat(3) + 'klmnopqrst';
+    const marker = "<redacted type='readme_key'/>";
+    for (const [input, expected] of [
+      [`README_API_KEY=${key} tail`, `README_API_KEY=${marker} tail`],
+      [`rdme openapi upload openapi.json --key=${key}`, `rdme openapi upload openapi.json --key=${marker}`],
+      [`curl -u ${key}: https://dash.readme.com/api/v1`, `curl -u ${marker}: https://dash.readme.com/api/v1`],
+      [`{"headers":{"Authorization":"Bearer ${key}"}}`, `{"headers":{"Authorization":"Bearer ${marker}"}}`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['rd' + 'me_key: string', 'rd' + 'me_example123', key + 'extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   describe('AWS session token in structured payloads (generic patterns off)', () => {
     const token = 'IQoJb3JpZ2luX2VjEJr//////////wEaCXVzLWVhc3QtMSJHMEUCIQDexample+sessiontokenvalue0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij==';
     const marker = "<redacted type='aws_session_token'/>";
@@ -2033,6 +2049,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'posthog_key', input: 'ph' + 'x_' + 'a'.repeat(47) },
     { name: 'aws_session_token', input: 'SESSIONTOKEN=' + 'A'.repeat(100) },
     { name: 'azure_connection_key', input: 'ACCOUNTKEY=' + 'a'.repeat(86) + '==;SharedAccessKey=' + 'b'.repeat(43) + '=' },
+    { name: 'readme_key', input: 'rd' + 'me_' + 'a'.repeat(70) },
     { name: 'github_pat', input:'ghp_' + 'a'.repeat(36) + ' github_pat_' + 'b'.repeat(82) },
     { name: 'openai_key', input: 'sk-' + 'a'.repeat(24) },
     { name: 'resend_key', input: 'r' + 'e_' + 'a'.repeat(8) + '_' + 'b'.repeat(24) },
