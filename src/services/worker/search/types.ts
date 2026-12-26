@@ -86,6 +86,10 @@ export interface StrategySearchResult {
   semanticIncomplete?: boolean;
   /** Categories whose keyword leg FTS5 widened from every query word to any one word. */
   keywordWidened?: Partial<Record<SearchCategory, boolean>>;
+  /** Cosine distances (1 - similarity) per document ID for hits accepted by the vector leg. */
+  semanticDistances?: Record<SearchCategory, Map<number, number>>;
+  /** Document IDs matched by the FTS5 keyword leg, used for opt-in score attribution. */
+  keywordMatchIds?: Record<SearchCategory, Set<number>>;
 }
 
 export interface CombinedResult {
