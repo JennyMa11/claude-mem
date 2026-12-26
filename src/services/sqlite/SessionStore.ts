@@ -4757,11 +4757,12 @@ export class SessionStore {
     if (sessionDbId !== undefined && !alreadyImported) {
       const texts = [text, ...(prompt.hookTextVariants ?? []).map(normalizeStoredPromptText).filter(Boolean)];
       const hookRows = this.db.prepare(`SELECT id, created_at_epoch FROM user_prompts
-        WHERE session_db_id = ? AND native_prompt_id IS NULL AND origin_device_id IS NULL
+        WHERE session_db_id = ? AND origin_device_id IS NULL
+          AND (native_prompt_id IS NULL OR (? = 'codex' AND native_prompt_id GLOB 'codex-turn:*'))
           AND prompt_text IN (${texts.map(() => '?').join(', ')})
           AND ABS(${asMs('created_at_epoch')} - ?) <= ?
         ORDER BY ABS(${asMs('created_at_epoch')} - ?), id`)
-        .all(sessionDbId, ...texts, prompt.createdAtEpoch, prompt.hookMatchWindowMs, prompt.createdAtEpoch) as Array<{ id: number }>;
+        .all(sessionDbId, platformSource, ...texts, prompt.createdAtEpoch, prompt.hookMatchWindowMs, prompt.createdAtEpoch) as Array<{ id: number }>;
       const hookRow = hookRows.find(row => !prompt.claimedHookRowIds.has(row.id));
       if (hookRow) {
         prompt.claimedHookRowIds.add(hookRow.id);
